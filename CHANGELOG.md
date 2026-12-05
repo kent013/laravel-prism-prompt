@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.3] - 2026-12-06
+
+### Fixed — 点を含むモデル名の単価が引けず 0 ドルになっていた
+
+`LlmPricingService::resolvePricing()` が単価を `config("prism-prompt-pricing.models.{$provider}.{$model}")` で引いていたため、
+モデル名の点 (`gpt-5.4`、`gemini-3.5-flash-lite` など) が設定の入れ子の区切りに読まれ、表に載せても引けずに
+`unknown_model_behavior` の扱い (既定は 0 ドル) になっていた。提供者とモデルの名前の 2 段の添字で引くように直した。
+設定の鍵の形 (`models.{provider}.{model}` の入れ子の配列。モデルの鍵は提供元の名前そのもの) は変えない。
+
+- 末尾が `-YYYY-MM-DD` の日付の版の名前 (OpenAI が応答で名乗る形。`gpt-5.4-2026-03-05`) は、表にその名前が無いときだけ、日付を外した名前で引く。
+  完全一致が先に勝つ。Anthropic の `-YYYYMMDD` (区切りなし) の形は外さない。
+- 表に無い組の扱い (`zero` / `throw`・警告のログ・`source` が `unknown_model:{provider}/{model}` で、渡された名前のまま) は変えない。
+- 0.20.2 の修正 (JSON の解析の失敗のログ) は版の印 (タグ) を持たずに main に入っていた。この版で初めてタグに載る。
+
 ## [0.20.2] - 2026-10-20
 
 ### Fixed — JSON の解析の失敗のログに LLM の応答の全文を書かない

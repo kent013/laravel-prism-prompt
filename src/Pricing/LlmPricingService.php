@@ -12,8 +12,12 @@ use Webmozart\Assert\Assert;
 /**
  * Computes USD cost from model name + token counts.
  *
- * Prices are resolved from the `prism-prompt-pricing.models.{provider}.{model}`
- * config path. Applications should publish `config/prism-prompt-pricing.php`
+ * Prices are resolved from `prism-prompt-pricing.models`, indexed by provider and
+ * then by model name. The model name is used as an array key as is, so a dot in it
+ * (`gpt-5.4`) is not read as a config path separator. A dated version name ending in
+ * `-YYYY-MM-DD` (what OpenAI reports in responses) falls back to the undated name only
+ * when the table has no entry for the exact name. The Anthropic `-YYYYMMDD` form is
+ * never stripped. Applications should publish `config/prism-prompt-pricing.php`
  * and keep it updated as vendor prices change.
  */
 final readonly class LlmPricingService
@@ -59,9 +63,9 @@ final readonly class LlmPricingService
 
     private function resolvePricing(string $provider, string $model): PricingSnapshot
     {
-        $modelsConfig = config("prism-prompt-pricing.models.{$provider}.{$model}");
+        $modelsConfig = $this->findModelConfig($provider, $model);
 
-        if (! is_array($modelsConfig)) {
+        if ($modelsConfig === null) {
             $behavior = config('prism-prompt-pricing.unknown_model_behavior', 'zero');
             Assert::string($behavior);
 
@@ -123,5 +127,34 @@ final readonly class LlmPricingService
             currency: 'USD',
             source: $source,
         );
+    }
+
+    /**
+     * @return array<mixed>|null
+     */
+    private function findModelConfig(string $provider, string $model): ?array
+    {
+        $models = config('prism-prompt-pricing.models');
+        if (! is_array($models)) {
+            return null;
+        }
+
+        $providerModels = $models[$provider] ?? null;
+        if (! is_array($providerModels)) {
+            return null;
+        }
+
+        $exact = $providerModels[$model] ?? null;
+        if (is_array($exact)) {
+            return $exact;
+        }
+
+        if (preg_match('/^(.+)-\d{4}-\d{2}-\d{2}$/', $model, $matches) !== 1) {
+            return null;
+        }
+
+        $undated = $providerModels[$matches[1]] ?? null;
+
+        return is_array($undated) ? $undated : null;
     }
 }

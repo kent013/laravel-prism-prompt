@@ -22,6 +22,25 @@ beforeEach(function () {
                     'input' => 2.00,
                     'output' => 8.00,
                 ],
+                'claude-haiku-4-5' => [
+                    'input' => 1.00,
+                    'output' => 5.00,
+                ],
+            ],
+            'openai' => [
+                'gpt-5.4' => [
+                    'input' => 2.50,
+                    'output' => 15.00,
+                    'cache_read' => 0.25,
+                ],
+                'gpt-5.2' => [
+                    'input' => 1.00,
+                    'output' => 8.00,
+                ],
+                'gpt-5.2-2026-01-01' => [
+                    'input' => 9.00,
+                    'output' => 9.00,
+                ],
             ],
         ],
     ]);
@@ -124,6 +143,139 @@ describe('LlmPricingService::calculate', function () {
             inputTokens: 1,
             outputTokens: 1,
         ))->toThrow(InvalidArgumentException::class, 'Unknown LLM model');
+    });
+});
+
+describe('LlmPricingService model name lookup', function () {
+    it('resolves a model name that contains a dot', function () {
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.4',
+            inputTokens: 1_000_000,
+            outputTokens: 1_000_000,
+            cacheReadInputTokens: 1_000_000,
+        );
+
+        // 2.50 + 15.00 + 0.25
+        expect($cost->totalCostUsd)->toBe(17.75);
+        expect($cost->snapshot->source)->toBe('test_source');
+    });
+
+    it('falls back to the undated name for a -YYYY-MM-DD dated version', function () {
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.4-2026-03-05',
+            inputTokens: 1_000_000,
+            outputTokens: 1_000_000,
+            cacheReadInputTokens: 1_000_000,
+        );
+
+        expect($cost->totalCostUsd)->toBe(17.75);
+        expect($cost->snapshot->source)->toBe('test_source');
+    });
+
+    it('prefers an exact dated entry over the undated name', function () {
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.2-2026-01-01',
+            inputTokens: 1_000_000,
+            outputTokens: 1_000_000,
+        );
+
+        expect($cost->totalCostUsd)->toBe(18.0);
+    });
+
+    it('returns zero for an unknown dotted model when behavior is zero', function () {
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.5',
+            inputTokens: 100,
+            outputTokens: 100,
+        );
+
+        expect($cost->totalCostUsd)->toBe(0.0);
+        expect($cost->snapshot->source)->toBe('unknown_model:openai/gpt-5.5');
+    });
+
+    it('keeps the requested name in the source when a dated name is unknown too', function () {
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.5-2026-03-05',
+            inputTokens: 100,
+            outputTokens: 100,
+        );
+
+        expect($cost->totalCostUsd)->toBe(0.0);
+        expect($cost->snapshot->source)->toBe('unknown_model:openai/gpt-5.5-2026-03-05');
+    });
+
+    it('throws for an unknown dotted model when behavior is throw', function () {
+        config(['prism-prompt-pricing.unknown_model_behavior' => 'throw']);
+
+        expect(fn () => (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.5',
+            inputTokens: 1,
+            outputTokens: 1,
+        ))->toThrow(InvalidArgumentException::class, 'Unknown LLM model: openai/gpt-5.5');
+    });
+
+    it('throws for an unknown dated name when behavior is throw', function () {
+        config(['prism-prompt-pricing.unknown_model_behavior' => 'throw']);
+
+        expect(fn () => (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.5-2026-03-05',
+            inputTokens: 1,
+            outputTokens: 1,
+        ))->toThrow(InvalidArgumentException::class, 'Unknown LLM model: openai/gpt-5.5-2026-03-05');
+    });
+
+    it('does not strip the -YYYYMMDD form used by Anthropic', function () {
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'anthropic',
+            model: 'claude-haiku-4-5-20251001',
+            inputTokens: 1_000_000,
+            outputTokens: 0,
+        );
+
+        expect($cost->totalCostUsd)->toBe(0.0);
+        expect($cost->snapshot->source)->toBe('unknown_model:anthropic/claude-haiku-4-5-20251001');
+    });
+
+    it('returns zero for a provider that is not in the table', function () {
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'gemini',
+            model: 'gemini-3.5-flash',
+            inputTokens: 100,
+            outputTokens: 100,
+        );
+
+        expect($cost->totalCostUsd)->toBe(0.0);
+        expect($cost->snapshot->source)->toBe('unknown_model:gemini/gemini-3.5-flash');
+    });
+
+    it('treats a malformed models config as an unknown model', function () {
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+        config(['prism-prompt-pricing.models' => null]);
+
+        $cost = (new LlmPricingService)->calculate(
+            provider: 'openai',
+            model: 'gpt-5.4',
+            inputTokens: 100,
+            outputTokens: 100,
+        );
+
+        expect($cost->totalCostUsd)->toBe(0.0);
+        expect($cost->snapshot->source)->toBe('unknown_model:openai/gpt-5.4');
     });
 });
 

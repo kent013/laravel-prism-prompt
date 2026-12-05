@@ -197,6 +197,8 @@ YAML lookup (in priority order):
 | `unknown_model_behavior` | `zero` | `zero` returns a zero-cost snapshot; `throw` raises `InvalidArgumentException` |
 | `models.{provider}.{model}` | Anthropic Claude set | Per-million-token rates: `input`, `output`, optional `cache_write` / `cache_read` |
 
+The model key is the vendor's model name as is, and may contain dots (`gpt-5.4`). Prices are looked up by indexing the `models` array by provider and then by model name (the name is never read as a config path). A dated version name ending in `-YYYY-MM-DD` (what OpenAI reports in responses, e.g. `gpt-5.4-2026-03-05`) falls back to the undated entry only when the table has no entry for the exact name; an exact entry always wins. The Anthropic `-YYYYMMDD` form is not stripped.
+
 ## Documentation
 
 In-depth topic guides live under [`docs/`](docs/):
