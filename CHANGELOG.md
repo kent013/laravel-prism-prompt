@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-08
+
+### Fixed — Anthropic の通常でない終了理由を本文の空の応答として返していた
+
+Prism 0.101 から、Anthropic の拒否 (`refusal`)・未知の終了理由・送り直し (`max_steps`) を使い切った `pause_turn` が例外にならず、本文の空の応答として返る。
+`executePrism()` と `executePrismStructured()` は、提供者が `anthropic` で最後の段の終了理由が `Stop`・`Length`・`ToolCalls` のどれでもないとき、
+`PromptExecutionCompleted` を出した後に `PromptFinishReasonException` (`PrismException` の子。`promptClass`・`provider`・`finishReason` を持つ。メッセージに応答の本文を入れない) を投げる。
+`PromptExecutionFailed` は出さない (使用量と費用は完了の出来事に残る)。OpenAI の応答と `Prompt::fake` の経路は見ない。`PromptPool` は Prism を通らないので変えない。
+
 ## [0.22.0] - 2026-12-08
 
 ### Added — YAML の推論の深さ (`reasoning_effort` / `effort`)

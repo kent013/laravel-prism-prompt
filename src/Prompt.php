@@ -14,6 +14,7 @@ use Kent013\PrismPrompt\Events\PromptExecutionCompleted;
 use Kent013\PrismPrompt\Events\PromptExecutionFailed;
 use Kent013\PrismPrompt\Exceptions\InvalidCacheBreakpointException;
 use Kent013\PrismPrompt\Exceptions\InvalidJsonResponseException;
+use Kent013\PrismPrompt\Exceptions\PromptFinishReasonException;
 use Kent013\PrismPrompt\Pricing\CostCalculation;
 use Kent013\PrismPrompt\Pricing\LlmPricingService;
 use Kent013\PrismPrompt\Testing\PromptFake;
@@ -23,6 +24,7 @@ use Kent013\PrismPrompt\Values\CacheType;
 use Kent013\PrismPrompt\Values\PoolCallMeta;
 use Prism\Prism\Contracts\Message;
 use Prism\Prism\Contracts\Schema;
+use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Structured\Response as StructuredResponse;
 use Prism\Prism\Text\Response as TextResponse;
@@ -786,6 +788,29 @@ abstract class Prompt implements PromptInterface
     }
 
     /**
+     * Reject an Anthropic final step that carries no usable answer.
+     *
+     * Passes Stop / Length / ToolCalls, the same set Prism 0.100 returned
+     * without throwing. Refusal, Unknown and a Pause left after the resends
+     * allowed by `max_steps` throw. Other providers are not checked (OpenAI
+     * returned the body for unknown reasons before Prism 0.101 as well).
+     *
+     * @throws PromptFinishReasonException
+     */
+    protected function assertFinishedNormally(string $provider, FinishReason $finishReason): void
+    {
+        if ($provider !== 'anthropic') {
+            return;
+        }
+
+        if (in_array($finishReason, [FinishReason::Stop, FinishReason::Length, FinishReason::ToolCalls], true)) {
+            return;
+        }
+
+        throw new PromptFinishReasonException(static::class, $provider, $finishReason);
+    }
+
+    /**
      * Provider options for the resolved provider: the configured defaults
      * (`prism-prompt.provider_options.{provider}`, e.g. `['store' => false]`
      * for OpenAI) with the YAML reasoning effort layered on top
@@ -1040,7 +1065,8 @@ abstract class Prompt implements PromptInterface
                 ]);
             }
 
-            return $result->text;
+            $text = $result->text;
+            $finishReason = $result->finishReason;
         } catch (Throwable $e) {
             $durationMs = (microtime(true) - $startTime) * 1000;
 
@@ -1065,6 +1091,12 @@ abstract class Prompt implements PromptInterface
 
             throw $e;
         }
+
+        // Outside the try: the completed event (usage / cost) is already out,
+        // and no failed event must follow it for the same execution.
+        $this->assertFinishedNormally($provider, $finishReason);
+
+        return $text;
     }
 
     /**
@@ -1168,7 +1200,7 @@ abstract class Prompt implements PromptInterface
             Assert::isArray($structured);
 
             /** @var array<string, mixed> $structured */
-            return $structured;
+            $finishReason = $result->finishReason;
         } catch (Throwable $e) {
             $durationMs = (microtime(true) - $startTime) * 1000;
 
@@ -1193,6 +1225,10 @@ abstract class Prompt implements PromptInterface
 
             throw $e;
         }
+
+        $this->assertFinishedNormally($provider, $finishReason);
+
+        return $structured;
     }
 
     /**

@@ -1,0 +1,10 @@
+name: anthropic_plain
+provider: anthropic
+model: claude-test
+max_tokens: 200
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.

@@ -1,0 +1,11 @@
+name: anthropic_max_steps
+provider: anthropic
+model: claude-test
+max_tokens: 200
+max_steps: 2
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.
