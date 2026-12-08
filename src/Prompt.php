@@ -735,6 +735,36 @@ abstract class Prompt implements PromptInterface
     }
 
     /**
+     * Provider options configured for the resolved provider
+     * (`prism-prompt.provider_options.{provider}`), e.g. `['store' => false]`
+     * for OpenAI. Empty (no options sent) when the provider has no entry.
+     *
+     * The config is read as an array lookup (not a dotted key) so provider
+     * names are never split on dots.
+     *
+     * @return array<string, mixed>
+     */
+    protected function resolveProviderOptions(string $provider): array
+    {
+        $all = config('prism-prompt.provider_options', []);
+        if (! is_array($all)) {
+            return [];
+        }
+
+        $options = $all[$provider] ?? [];
+        if (! is_array($options) || $options === []) {
+            return [];
+        }
+
+        $normalized = [];
+        foreach ($options as $key => $value) {
+            $normalized[(string) $key] = $value;
+        }
+
+        return $normalized;
+    }
+
+    /**
      * Resolve USD cost for the call, returning null if the service is
      * unavailable or pricing resolution throws unexpectedly.
      */
@@ -755,7 +785,10 @@ abstract class Prompt implements PromptInterface
                 outputTokens: $usage->completionTokens,
                 cacheWriteInputTokens: $usage->cacheWriteInputTokens,
                 cacheReadInputTokens: $usage->cacheReadInputTokens,
-                thoughtTokens: $usage->thoughtTokens,
+                // OpenAI's `output_tokens` already includes reasoning tokens, so
+                // passing them again as thought tokens would bill them twice.
+                // `$usage->thoughtTokens` itself is left untouched on the usage object.
+                thoughtTokens: $provider === 'openai' ? null : $usage->thoughtTokens,
             );
         } catch (Throwable $e) {
             Log::error('Failed to compute LLM cost', [
@@ -911,6 +944,11 @@ abstract class Prompt implements PromptInterface
             $builder->withClientOptions($resolvedClientOptions);
         }
 
+        $resolvedProviderOptions = $this->resolveProviderOptions($provider);
+        if ($resolvedProviderOptions !== []) {
+            $builder->withProviderOptions($resolvedProviderOptions);
+        }
+
         try {
             $result = $builder->asText();
             Assert::isInstanceOf($result, TextResponse::class);
@@ -1028,6 +1066,11 @@ abstract class Prompt implements PromptInterface
         $resolvedClientOptions = $this->resolveClientOptions();
         if ($resolvedClientOptions !== []) {
             $builder->withClientOptions($resolvedClientOptions);
+        }
+
+        $resolvedProviderOptions = $this->resolveProviderOptions($provider);
+        if ($resolvedProviderOptions !== []) {
+            $builder->withProviderOptions($resolvedProviderOptions);
         }
 
         try {

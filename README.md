@@ -180,6 +180,7 @@ YAML lookup (in priority order):
 | `default_embedding_provider` | `openai` | Default provider for embeddings |
 | `default_embedding_model` | `text-embedding-3-small` | Default model for embeddings |
 | `prompts_path` | `resource_path('prompts')` | Base path for YAML templates |
+| `provider_options` | `[]` | Per-provider options passed to Prism `withProviderOptions()` on text and structured requests, keyed by provider name (e.g. `['openai' => ['store' => false]]`). Providers without an entry are sent unchanged. Embeddings and the Anthropic batch builder are not affected |
 | `cache.enabled` | `true` | Enable YAML template caching |
 | `cache.ttl` | `3600` | Cache TTL in seconds |
 | `cache.store` | `null` | Cache store (null = default) |
@@ -196,6 +197,8 @@ YAML lookup (in priority order):
 | `pricing_source` | `defaults_shipped` | Label embedded in every `PricingSnapshot`. Override via `PRISM_PROMPT_PRICING_SOURCE` |
 | `unknown_model_behavior` | `zero` | `zero` returns a zero-cost snapshot; `throw` raises `InvalidArgumentException` |
 | `models.{provider}.{model}` | Anthropic Claude set | Per-million-token rates: `input`, `output`, optional `cache_write` / `cache_read` |
+
+For OpenAI, `output_tokens` already includes reasoning tokens, so the cost calculation does not add `thoughtTokens` again for that provider (the usage record keeps `thoughtTokens`).
 
 The model key is the vendor's model name as is, and may contain dots (`gpt-5.4`). Prices are looked up by indexing the `models` array by provider and then by model name (the name is never read as a config path). A dated version name ending in `-YYYY-MM-DD` (what OpenAI reports in responses, e.g. `gpt-5.4-2026-03-05`) falls back to the undated entry only when the table has no entry for the exact name; an exact entry always wins. The Anthropic `-YYYYMMDD` form is not stripped.
 

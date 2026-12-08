@@ -68,6 +68,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Provider Options
+    |--------------------------------------------------------------------------
+    |
+    | Per-provider options applied to every text / structured request sent to
+    | that provider (Prism `withProviderOptions()`), keyed by provider name,
+    | e.g. ['openai' => ['store' => false]]. Providers without an entry are
+    | sent exactly as before. Embeddings and the Anthropic batch builder are
+    | not affected.
+    |
+    */
+    'provider_options' => [],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prompts Path
     |--------------------------------------------------------------------------
     |

@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-08
+
+### Added — 提供者ごとの既定の provider options
+
+設定 `prism-prompt.provider_options` (提供者の名前 → provider options の連想配列。既定は空) を足した。
+`executePrism()` と `executePrismStructured()` が、解決した提供者の名前の行が空でない配列のときだけ `withProviderOptions()` に渡す。
+行が無い提供者の依頼は今と変わらない。例: `['openai' => ['store' => false]]` で OpenAI へ送る依頼に常に `store: false` を載せる。
+埋め込み (`EmbeddingPrompt`) と一括の束 (`MessagesRequestBuilder`。Anthropic だけ) は対象にしない。
+
+### Fixed — OpenAI の推論のトークンを費用に二重に数えていた
+
+OpenAI の応答の `output_tokens` は推論のトークンを含む。費用の計算が `thoughtTokens` を出力の単価でもう一度数えていたので、提供者が `openai` のときは `thoughtTokens` を計算へ渡さない
+(出力の費用 = `output_tokens` × 出力の単価)。使用量の記録の `thoughtTokens` はそのまま残す。ほかの提供者は変えない。
+
 ## [0.20.3] - 2026-12-06
 
 ### Fixed — 点を含むモデル名の単価が引けず 0 ドルになっていた
