@@ -180,7 +180,7 @@ YAML lookup (in priority order):
 | `default_embedding_provider` | `openai` | Default provider for embeddings |
 | `default_embedding_model` | `text-embedding-3-small` | Default model for embeddings |
 | `prompts_path` | `resource_path('prompts')` | Base path for YAML templates |
-| `provider_options` | `[]` | Per-provider options passed to Prism `withProviderOptions()` on text and structured requests, keyed by provider name (e.g. `['openai' => ['store' => false]]`). Providers without an entry are sent unchanged. Embeddings and the Anthropic batch builder are not affected |
+| `provider_options` | `[]` | Per-provider options passed to Prism `withProviderOptions()` on text and structured requests, keyed by provider name (e.g. `['openai' => ['store' => false]]`). Providers without an entry are sent unchanged. The YAML reasoning effort (`reasoning_effort` / `effort`, see [yaml-template](docs/yaml-template.md)) is merged on top in the same call. Embeddings and the Anthropic batch builder are not affected |
 | `cache.enabled` | `true` | Enable YAML template caching |
 | `cache.ttl` | `3600` | Cache TTL in seconds |
 | `cache.store` | `null` | Cache store (null = default) |

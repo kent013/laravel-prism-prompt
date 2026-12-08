@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-08
+
+### Added — YAML の推論の深さ (`reasoning_effort` / `effort`)
+
+prompt YAML の鍵 `reasoning_effort` (OpenAI) と `effort` (Anthropic) を読み、Prism の provider options へ変換して送る。
+OpenAI は `['reasoning' => ['effort' => 値]]`、Anthropic は `['effort' => 値]` (本文の `output_config.effort`)。
+設定の既定 (`prism-prompt.provider_options`) と 1 回で合成して `withProviderOptions()` に渡す (同じ鍵は prompt の宣言が勝つ)。
+一括の束 (`MessagesRequestBuilder`) も `output_config.effort` を載せる。新しい公開の関数 `Prompt::getReasoningEffort(string $provider): ?string`。
+解決した提供者と合わない鍵・`openai` と `anthropic` 以外の提供者での鍵・空の値は、送る前に `InvalidArgumentException`。
+値の範囲 (どのモデルがどの値を受け付けるか) はライブラリでは見ない。鍵の無い prompt の依頼は今と変わらない。
+
+### Changed — Prism の下限
+
+Anthropic の `effort` を送れる Prism 0.101 以上を要する (`^0.101|^0.102|^0.103|^1.0`)。
+
 ## [0.21.0] - 2026-12-08
 
 ### Added — 提供者ごとの既定の provider options

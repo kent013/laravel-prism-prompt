@@ -735,9 +735,66 @@ abstract class Prompt implements PromptInterface
     }
 
     /**
-     * Provider options configured for the resolved provider
-     * (`prism-prompt.provider_options.{provider}`), e.g. `['store' => false]`
-     * for OpenAI. Empty (no options sent) when the provider has no entry.
+     * YAML keys that declare the reasoning effort, per provider. Each provider
+     * reads exactly one key; the other key is rejected so a prompt moved to a
+     * different provider cannot silently lose its declared effort.
+     */
+    private const REASONING_EFFORT_KEYS = [
+        'openai' => 'reasoning_effort',
+        'anthropic' => 'effort',
+    ];
+
+    /**
+     * Reasoning effort declared in the YAML for the resolved provider
+     * (`reasoning_effort` for OpenAI, `effort` for Anthropic), or null when the
+     * YAML declares neither key.
+     *
+     * Which values a model accepts is not checked here; that is a per-model
+     * fact owned by the application.
+     *
+     * @throws InvalidArgumentException when the YAML declares the key of
+     *                                  another provider, declares a key for a
+     *                                  provider without reasoning effort
+     *                                  support, or the value is not a
+     *                                  non-empty string
+     */
+    public function getReasoningEffort(string $provider): ?string
+    {
+        $expected = self::REASONING_EFFORT_KEYS[$provider] ?? null;
+        $label = $this->extractPromptTemplate() ?? static::class;
+
+        foreach (self::REASONING_EFFORT_KEYS as $key) {
+            if ($key === $expected || ! array_key_exists($key, $this->metadata)) {
+                continue;
+            }
+
+            throw new InvalidArgumentException($expected === null
+                ? sprintf('Prompt "%s" declares "%s", but provider "%s" does not support a reasoning effort.', $label, $key, $provider)
+                : sprintf('Prompt "%s" declares "%s", which is not the reasoning effort key of provider "%s" (use "%s").', $label, $key, $provider, $expected));
+        }
+
+        if ($expected === null || ! array_key_exists($expected, $this->metadata)) {
+            return null;
+        }
+
+        $value = $this->metadata[$expected];
+        if (! is_string($value) || trim($value) === '') {
+            throw new InvalidArgumentException(sprintf('Prompt "%s" declares "%s", but the value is not a non-empty string.', $label, $expected));
+        }
+
+        return $value;
+    }
+
+    /**
+     * Provider options for the resolved provider: the configured defaults
+     * (`prism-prompt.provider_options.{provider}`, e.g. `['store' => false]`
+     * for OpenAI) with the YAML reasoning effort layered on top
+     * (`['reasoning' => ['effort' => ...]]` for OpenAI, `['effort' => ...]`
+     * for Anthropic; the prompt declaration wins on the same key). Empty (no
+     * options sent) when neither applies.
+     *
+     * Prism's `withProviderOptions()` replaces the whole array, so both
+     * sources are merged here and sent with a single call.
      *
      * The config is read as an array lookup (not a dotted key) so provider
      * names are never split on dots.
@@ -746,22 +803,25 @@ abstract class Prompt implements PromptInterface
      */
     protected function resolveProviderOptions(string $provider): array
     {
-        $all = config('prism-prompt.provider_options', []);
-        if (! is_array($all)) {
-            return [];
-        }
-
-        $options = $all[$provider] ?? [];
-        if (! is_array($options) || $options === []) {
-            return [];
-        }
-
         $normalized = [];
-        foreach ($options as $key => $value) {
-            $normalized[(string) $key] = $value;
+        $all = config('prism-prompt.provider_options', []);
+        $options = is_array($all) ? ($all[$provider] ?? []) : [];
+        if (is_array($options)) {
+            foreach ($options as $key => $value) {
+                $normalized[(string) $key] = $value;
+            }
         }
 
-        return $normalized;
+        $effort = $this->getReasoningEffort($provider);
+        if ($effort === null) {
+            return $normalized;
+        }
+
+        $declared = $provider === 'openai'
+            ? ['reasoning' => ['effort' => $effort]]
+            : ['effort' => $effort];
+
+        return array_replace_recursive($normalized, $declared);
     }
 
     /**

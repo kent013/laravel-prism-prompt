@@ -101,6 +101,13 @@ final class MessagesRequestBuilder
             $body['tool_choice'] = $toolConfig['tool_choice'];
         }
 
+        // Reasoning effort declared in the YAML (`effort`). Validated the same
+        // way as the Prism path; absent keys leave the body byte-identical.
+        $effort = $prompt->getReasoningEffort('anthropic');
+        if ($effort !== null) {
+            $body['output_config'] = ['effort' => $effort];
+        }
+
         return [
             'url' => self::MESSAGES_URL,
             'headers' => $this->buildHeaders(),

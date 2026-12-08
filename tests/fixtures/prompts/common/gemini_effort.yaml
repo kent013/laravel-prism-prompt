@@ -1,0 +1,11 @@
+name: gemini_effort
+provider: gemini
+model: gemini-test
+max_tokens: 200
+reasoning_effort: high
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.

@@ -1,0 +1,11 @@
+name: openai_reasoning_effort
+provider: openai
+model: test-model
+max_tokens: 200
+reasoning_effort: high
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.

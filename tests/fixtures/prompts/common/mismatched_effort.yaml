@@ -1,0 +1,11 @@
+name: mismatched_effort
+provider: anthropic
+model: claude-test
+max_tokens: 200
+reasoning_effort: high
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.
