@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Event;
 use Kent013\PrismPrompt\Operation\AlreadyCompleted;
 use Kent013\PrismPrompt\Operation\BlockedBySerialization;
+use Kent013\PrismPrompt\Operation\Contracts\ErrorRecorder;
+use Kent013\PrismPrompt\Operation\Events\PromptJobFailed;
+use Kent013\PrismPrompt\Operation\Events\PromptJobPhaseFailed;
 use Kent013\PrismPrompt\Operation\Exceptions\IncompletePhaseException;
 use Kent013\PrismPrompt\Operation\Exceptions\InvalidPhaseManifestException;
 use Kent013\PrismPrompt\Operation\Exceptions\UnknownPhaseException;
@@ -13,6 +17,7 @@ use Kent013\PrismPrompt\Operation\Models\PromptJobPhaseRecord;
 use Kent013\PrismPrompt\Operation\OwnerClaim;
 use Kent013\PrismPrompt\Operation\PromptOperation;
 use Kent013\PrismPrompt\Operation\SameOperationFollower;
+use Kent013\PrismPrompt\Operation\VerbatimErrorRecorder;
 
 test('claim 1 度目は OwnerClaim、2 度目は SameOperationFollower (heartbeat 内)', function () {
     $scope = $this->makeFakeScope();
@@ -353,4 +358,82 @@ test('v0.14.0 streamingPhase: 既に completed な phase はスキップ + onSki
     }
 
     expect($skipped)->toBeTrue();
+});
+
+test('v0.24.0 既定の ErrorRecorder は VerbatimErrorRecorder で、今までと同じ値を記録する', function () {
+    expect(app(ErrorRecorder::class))->toBeInstanceOf(VerbatimErrorRecorder::class);
+
+    Event::fake([PromptJobFailed::class, PromptJobPhaseFailed::class]);
+    $scope = $this->makeFakeScope();
+    /** @var OwnerClaim $claim */
+    $claim = PromptOperation::for($scope, 'op', 'k')
+        ->withPhases(['phase-a'])
+        ->claimOrFollow();
+    $handle = $claim->handle();
+    $e = new RuntimeException('boom');
+
+    $handle->fail($e);
+
+    $job = $handle->job()->fresh();
+    $attempt = PromptJobAttempt::query()->where('job_id', $job->id)->firstOrFail();
+    expect($job->last_error_message)->toBe('boom')
+        ->and($attempt->error_message)->toBe('boom')
+        ->and($attempt->error_trace)->toBe($e->getTraceAsString());
+    Event::assertDispatched(PromptJobFailed::class, fn (PromptJobFailed $event): bool => $event->errorMessage === 'boom');
+});
+
+test('v0.24.0 アプリが結んだ ErrorRecorder が fail・phase の失敗・2 つの事象で使われる', function () {
+    app()->instance(ErrorRecorder::class, new class implements ErrorRecorder
+    {
+        public function message(Throwable $e): string
+        {
+            return $e::class.' (message_length='.mb_strlen($e->getMessage()).')';
+        }
+
+        public function trace(Throwable $e): ?string
+        {
+            return null;
+        }
+    });
+    Event::fake([PromptJobFailed::class, PromptJobPhaseFailed::class]);
+
+    $scope = $this->makeFakeScope();
+    /** @var OwnerClaim $claim */
+    $claim = PromptOperation::for($scope, 'op', 'k')
+        ->withPhases(['phase-a', 'phase-b'])
+        ->claimOrFollow();
+    $handle = $claim->handle();
+    $expected = RuntimeException::class.' (message_length=6)';
+
+    try {
+        $handle->phase('phase-a', function (): void {
+            throw new RuntimeException('secret');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect($handle->job()->fresh()->last_error_message)->toBe($expected);
+    Event::assertDispatched(PromptJobPhaseFailed::class, fn (PromptJobPhaseFailed $event): bool => $event->errorMessage === $expected);
+
+    try {
+        foreach ($handle->streamingPhase('phase-b', function () {
+            yield 'x';
+
+            throw new RuntimeException('secret');
+        }) as $_) {
+        }
+    } catch (RuntimeException) {
+    }
+    Event::assertDispatchedTimes(PromptJobPhaseFailed::class, 2);
+
+    $handle->fail(new RuntimeException('secret'));
+
+    $job = $handle->job()->fresh();
+    $attempt = PromptJobAttempt::query()->where('job_id', $job->id)->firstOrFail();
+    expect($job->last_error_message)->toBe($expected)
+        ->and($attempt->error_message)->toBe($expected)
+        ->and($attempt->error_trace)->toBeNull();
+    Event::assertDispatched(PromptJobFailed::class, fn (PromptJobFailed $event): bool => $event->errorMessage === $expected);
+    Event::assertNotDispatched(PromptJobFailed::class, fn (PromptJobFailed $event): bool => str_contains($event->errorMessage, 'secret'));
+    Event::assertNotDispatched(PromptJobPhaseFailed::class, fn (PromptJobPhaseFailed $event): bool => str_contains($event->errorMessage, 'secret'));
 });

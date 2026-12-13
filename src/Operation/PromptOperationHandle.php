@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Generator;
 use Illuminate\Support\Facades\DB;
+use Kent013\PrismPrompt\Operation\Contracts\ErrorRecorder;
 use Kent013\PrismPrompt\Operation\Exceptions\IncompletePhaseException;
 use Kent013\PrismPrompt\Operation\Exceptions\StaleOwnershipException;
 use Kent013\PrismPrompt\Operation\Exceptions\UnknownPhaseException;
@@ -121,7 +122,7 @@ final class PromptOperationHandle
                 phaseName: $name,
                 attemptId: $attempt->id,
                 errorClass: $e::class,
-                errorMessage: $e->getMessage(),
+                errorMessage: $this->errorRecorder()->message($e),
             ));
 
             throw $e;
@@ -230,7 +231,7 @@ final class PromptOperationHandle
                 phaseName: $name,
                 attemptId: $attempt->id,
                 errorClass: $e::class,
-                errorMessage: $e->getMessage(),
+                errorMessage: $this->errorRecorder()->message($e),
             ));
 
             throw $e;
@@ -359,7 +360,11 @@ final class PromptOperationHandle
      */
     public function fail(Throwable $e, ?Closure $onFail = null): void
     {
-        DB::transaction(function () use ($e, $onFail): void {
+        $recorder = $this->errorRecorder();
+        $message = $recorder->message($e);
+        $trace = $recorder->trace($e);
+
+        DB::transaction(function () use ($e, $onFail, $message, $trace): void {
             $current = PromptJob::query()->lockForUpdate()->find($this->job->id);
             if ($current === null) {
                 return;
@@ -372,14 +377,14 @@ final class PromptOperationHandle
             $current->update([
                 'status' => 'failed',
                 'last_error_class' => $e::class,
-                'last_error_message' => $e->getMessage(),
+                'last_error_message' => $message,
             ]);
             $this->ownerAttempt?->update([
                 'ended_at' => $now,
                 'end_status' => 'failed',
                 'error_class' => $e::class,
-                'error_message' => $e->getMessage(),
-                'error_trace' => $e->getTraceAsString(),
+                'error_message' => $message,
+                'error_trace' => $trace,
             ]);
             if ($onFail !== null) {
                 $onFail($this);
@@ -389,7 +394,7 @@ final class PromptOperationHandle
         event(new Events\PromptJobFailed(
             jobId: $this->job->id,
             errorClass: $e::class,
-            errorMessage: $e->getMessage(),
+            errorMessage: $message,
         ));
     }
 
@@ -532,8 +537,13 @@ final class PromptOperationHandle
             ->where('owner_token', $this->ownerToken())
             ->update([
                 'last_error_class' => $e::class,
-                'last_error_message' => $e->getMessage(),
+                'last_error_message' => $this->errorRecorder()->message($e),
             ]);
+    }
+
+    private function errorRecorder(): ErrorRecorder
+    {
+        return app(ErrorRecorder::class);
     }
 
     private function touchHeartbeatInternal(): void

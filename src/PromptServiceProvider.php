@@ -10,7 +10,9 @@ use Kent013\PrismPrompt\Events\PromptExecutionCompleted;
 use Kent013\PrismPrompt\Listeners\PerformanceDebugFileListener;
 use Kent013\PrismPrompt\Listeners\PerformanceLogListener;
 use Kent013\PrismPrompt\Operation\Console\PruneJobsCommand;
+use Kent013\PrismPrompt\Operation\Contracts\ErrorRecorder;
 use Kent013\PrismPrompt\Operation\Listeners\ResolvePendingLlmCallReferences;
+use Kent013\PrismPrompt\Operation\VerbatimErrorRecorder;
 use Kent013\PrismPrompt\Pricing\LlmPricingService;
 
 class PromptServiceProvider extends ServiceProvider
@@ -34,6 +36,10 @@ class PromptServiceProvider extends ServiceProvider
         $this->app->singleton(LlmPricingService::class, function () {
             return new LlmPricingService;
         });
+
+        // An application binds its own ErrorRecorder before this provider registers to change
+        // what failed operations write down; bindIf keeps that binding.
+        $this->app->bindIf(ErrorRecorder::class, VerbatimErrorRecorder::class);
     }
 
     public function boot(): void

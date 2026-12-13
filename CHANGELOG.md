@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-13
+
+### Added — 誤りの記録の差し込み口 (`ErrorRecorder`)
+
+失敗した operation が例外について書き残すものを、アプリが差し替えられるようにした。
+
+- 新しい契約 `Kent013\PrismPrompt\Operation\Contracts\ErrorRecorder` (`message(Throwable): string` と `trace(Throwable): ?string`)。
+- 既定の `Kent013\PrismPrompt\Operation\VerbatimErrorRecorder` は今までと同じ値 (`getMessage()` と `getTraceAsString()`) を返す。サービスプロバイダが `bindIf` で結ぶので、アプリが先に結んだ実装は上書きしない。
+- `PromptOperationHandle::fail()` と、phase の失敗の記録 (`recordPhaseError`)、事象 `PromptJobFailed`・`PromptJobPhaseFailed` の `errorMessage` が、この記録を通る。
+  `last_error_message` (`prism_prompt_jobs`) と `error_message`・`error_trace` (`prism_prompt_job_attempts`) に書かれる値が対象。`trace()` が null なら `error_trace` は null。
+- 結ばない限り振る舞いは 0.23.0 と変わらない。
+
 ## [0.23.0] - 2026-12-13
 
 main の 0.22.x の線と、適応的な思考の `effort` を足した `feat/effort-adaptive-thinking` の線 (公開していない 0.21.0 相当) をまとめた版。
