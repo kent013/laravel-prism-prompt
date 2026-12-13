@@ -15,7 +15,7 @@ use Prism\Prism\Exceptions\PrismException;
  * Extends PrismException so callers that already classify Prism failures
  * handle it without changes. The message never contains the response body.
  */
-final class PromptFinishReasonException extends PrismException
+class PromptFinishReasonException extends PrismException
 {
     public function __construct(
         public readonly string $promptClass,

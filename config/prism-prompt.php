@@ -23,7 +23,7 @@ return [
     | or YAML template.
     |
     */
-    'default_model' => env('PRISM_MODEL', 'claude-sonnet-4-5-20250929'),
+    'default_model' => env('PRISM_MODEL', 'claude-sonnet-5-5'),
 
     /*
     |--------------------------------------------------------------------------
@@ -44,6 +44,22 @@ return [
     |
     */
     'default_temperature' => 0.7,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Default Thinking Effort
+    |--------------------------------------------------------------------------
+    |
+    | Declares that the app runs adaptive-thinking models (e.g. Claude Haiku 5.5).
+    | When set (low / medium / high ...), Anthropic requests send
+    | `thinking: adaptive` and this value as `effort`, unless the class property
+    | `$effort` or the YAML `effort` declares one (those still get `thinking`).
+    | Other providers (e.g. OpenAI) are not affected, and neither are batched
+    | PromptPool requests (they send only a YAML `effort`). null and '' mean
+    | unset: requests stay the same as 0.22.x.
+    |
+    */
+    'default_effort' => null,
 
     /*
     |--------------------------------------------------------------------------

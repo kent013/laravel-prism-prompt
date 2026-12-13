@@ -10,7 +10,7 @@ events with USD cost attached — the same way you'd compose a Mailable.
 ```yaml
 # resources/prompts/greeting.yaml
 provider: anthropic
-model: claude-sonnet-4-5-20250929
+model: claude-sonnet-5-5
 
 system_prompt: |
   You are a friendly greeting assistant.
@@ -174,13 +174,14 @@ YAML lookup (in priority order):
 | Key | Default | Description |
 |-----|---------|-------------|
 | `default_provider` | `anthropic` | Default LLM provider for text generation |
-| `default_model` | `claude-sonnet-4-5-20250929` | Default model for text generation |
+| `default_model` | `claude-sonnet-5-5` | Default model for text generation |
 | `default_max_tokens` | `4096` | Maximum tokens in LLM response |
 | `default_temperature` | `0.7` | Response randomness (0.0 - 1.0) |
 | `default_embedding_provider` | `openai` | Default provider for embeddings |
 | `default_embedding_model` | `text-embedding-3-small` | Default model for embeddings |
 | `prompts_path` | `resource_path('prompts')` | Base path for YAML templates |
 | `provider_options` | `[]` | Per-provider options passed to Prism `withProviderOptions()` on text and structured requests, keyed by provider name (e.g. `['openai' => ['store' => false]]`). Providers without an entry are sent unchanged. The YAML reasoning effort (`reasoning_effort` / `effort`, see [yaml-template](docs/yaml-template.md)) is merged on top in the same call. Embeddings and the Anthropic batch builder are not affected |
+| `default_effort` | `null` | Declares that the app runs adaptive-thinking models: when set, Anthropic requests send `thinking: adaptive` and this value as `effort` (see [Thinking effort](#thinking-effort)). `null` / `''` = unset |
 | `cache.enabled` | `true` | Enable YAML template caching |
 | `cache.ttl` | `3600` | Cache TTL in seconds |
 | `cache.store` | `null` | Cache store (null = default) |
@@ -198,15 +199,33 @@ YAML lookup (in priority order):
 | `unknown_model_behavior` | `zero` | `zero` returns a zero-cost snapshot; `throw` raises `InvalidArgumentException` |
 | `models.{provider}.{model}` | Anthropic Claude set | Per-million-token rates: `input`, `output`, optional `cache_write` / `cache_read` |
 
-For OpenAI, `output_tokens` already includes reasoning tokens, so the cost calculation does not add `thoughtTokens` again for that provider (the usage record keeps `thoughtTokens`).
+For OpenAI, `output_tokens` already includes reasoning tokens, so the cost calculation does not add `thoughtTokens` again for that provider (the usage record keeps `thoughtTokens`). With Prism v0.102 or later, `completionTokens` includes thinking tokens for every provider, so `thoughtTokens` is not added for Anthropic either. The pricing table keeps the retired `claude-sonnet-4-5-20250929` row next to `claude-sonnet-5-5`.
 
 The model key is the vendor's model name as is, and may contain dots (`gpt-5.4`). Prices are looked up by indexing the `models` array by provider and then by model name (the name is never read as a config path). A dated version name ending in `-YYYY-MM-DD` (what OpenAI reports in responses, e.g. `gpt-5.4-2026-03-05`) falls back to the undated entry only when the table has no entry for the exact name; an exact entry always wins. The Anthropic `-YYYYMMDD` form is not stripped.
+
+## Thinking effort
+
+All provider options of a request are built in one place (`resolveProviderOptions()`), because Prism's `withProviderOptions()` replaces the whole array. The effort is the first one found:
+
+| Order | Source | Applies to |
+|-------|--------|------------|
+| 1 | Class property `protected ?string $effort` (`''` = unset) | `openai`, `anthropic` (other providers throw `InvalidArgumentException`) |
+| 2 | YAML `reasoning_effort` (OpenAI) / `effort` (Anthropic) | the key must match the provider, otherwise `InvalidArgumentException` |
+| 3 | Config `default_effort` | `anthropic` only |
+
+| Provider | Sent as |
+|----------|---------|
+| `openai` | `['reasoning' => ['effort' => value]]` |
+| `anthropic` | `['effort' => value]`, plus `['thinking' => ['type' => 'adaptive']]` **only when config `default_effort` has a value** (whichever source the effort came from) |
+
+The result is merged over `provider_options.{provider}`; the declaration wins on the same key. Apps that leave `default_effort` unset send exactly what 0.22.x sent. `PromptPool` batch bodies only carry a YAML `effort` (`output_config.effort`), never `default_effort` or `thinking`: Anthropic does not accept adaptive thinking together with a forced `tool_choice`.
 
 ## Exceptions
 
 | Exception | When |
 |-----------|------|
 | `PromptFinishReasonException` (extends Prism's `PrismException`, code 0) | Anthropic finished the final step with `refusal`, an unknown stop reason, or a `pause_turn` left after the resends allowed by `max_steps`. Thrown after `PromptExecutionCompleted` (usage and cost are recorded); `PromptExecutionFailed` is not dispatched. The message never contains the response body (0.22.1) |
+| `PromptRefusedException` (extends `PromptFinishReasonException`; constructor `(string $promptClass, string $provider = 'anthropic')`) | Anthropic finished the final step with `refusal`. Same timing as above: after `PromptExecutionCompleted`, no `PromptExecutionFailed`. Catching `PromptFinishReasonException` or `PrismException` catches it too (0.23.0) |
 
 ## Documentation
 

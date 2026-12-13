@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-13
+
+main の 0.22.x の線と、適応的な思考の `effort` を足した `feat/effort-adaptive-thinking` の線 (公開していない 0.21.0 相当) をまとめた版。
+
+### Added
+
+- 設定 `prism-prompt.default_effort` (既定 `null`)。値を持つときに限り、`anthropic` の依頼に `thinking: {type: adaptive}` と `effort` を送る。
+  `null` と空文字は未設定と同じ。文字列でなければ `InvalidArgumentException`。`openai` など `anthropic` 以外の依頼には何も足さない。
+- クラスの性質 `protected ?string $effort`。依頼ごとの思考の量で、効く提供者 (`openai`・`anthropic`) 以外では `InvalidArgumentException`。
+- `Kent013\PrismPrompt\Exceptions\PromptRefusedException` (`PromptFinishReasonException` の子)。構築子は `(string $promptClass, string $provider = 'anthropic')`。
+
+思考の量は `resolveProviderOptions()` の 1 か所で決まる。値の決め方は次の順 (先に当たったものを使う): クラスの性質 `$effort` → YAML の提供者の鍵 (`effort` / `reasoning_effort`) → 設定 `default_effort` (`anthropic` だけ)。
+送る形は `openai` が `['reasoning' => ['effort' => 値]]`、`anthropic` が `['effort' => 値]`。設定 `default_effort` が値を持つときは、値の出所によらず `anthropic` に `['thinking' => ['type' => 'adaptive']]` を足す。
+設定の `provider_options.{提供者}` とは合成し、宣言の側が勝つ。`PromptPool` (一括の束) は YAML の `effort` だけを送り、`default_effort` と `thinking` は送らない
+(Anthropic は適応的な思考と強制の `tool_choice` を同時に受けない)。`default_effort` を設定しない利用者の依頼の形は 0.22.x と変わらない。
+
+### Changed
+
+- 既定のモデルを `claude-sonnet-4-5-20250929` から `claude-sonnet-5-5` にした (`default_model`・`PromptTemplate`・`ResolvesProviderConfig`・README・docs・examples・テストの fixture)。
+  提供元が旧いモデルを 2026-11-30 に引退させるため。料金表には `claude-sonnet-5-5` の行を足し、旧い `claude-sonnet-4-5-20250929` の行は残す (旧いモデルを名指す利用者の費用の計算を保つ)。
+- `PromptFinishReasonException` の `final` を外した。`PromptRefusedException` が子になる。
+- Anthropic の終了理由が `Refusal` のとき、`PromptFinishReasonException` の子の `PromptRefusedException` を投げる (捕まえ方は変わらない)。
+  投げる時機は 0.22.1 のまま、`PromptExecutionCompleted` を出した後で、`PromptExecutionFailed` は出さない (使用量と費用は完了の出来事に残る)。
+  OpenAI など `anthropic` 以外の応答は今までどおり見ない。
+
+### Fixed
+
+- Prism v0.102 以上で、Anthropic の思考のトークンを出力の費用に二重に数えていた。v0.102 以降は `Usage::$completionTokens` が思考の分を含み `thoughtTokens` はその内数なので、`LlmPricingService::calculate()` へ渡さない
+  (`calculate()` の引数と、思考を別に数える古い Prism での振る舞いは変えない)。OpenAI は 0.21.0 の修正のとおり常に渡さない。
+- `PromptFake::assertPromptContains()` が `Message` の契約に無い `$content` を、文字列の性質として持つメッセージだけから読む。
+
 ## [0.22.1] - 2026-12-08
 
 ### Fixed — Anthropic の通常でない終了理由を本文の空の応答として返していた

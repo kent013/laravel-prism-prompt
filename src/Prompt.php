@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kent013\PrismPrompt;
 
+use Composer\InstalledVersions;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -15,6 +16,7 @@ use Kent013\PrismPrompt\Events\PromptExecutionFailed;
 use Kent013\PrismPrompt\Exceptions\InvalidCacheBreakpointException;
 use Kent013\PrismPrompt\Exceptions\InvalidJsonResponseException;
 use Kent013\PrismPrompt\Exceptions\PromptFinishReasonException;
+use Kent013\PrismPrompt\Exceptions\PromptRefusedException;
 use Kent013\PrismPrompt\Pricing\CostCalculation;
 use Kent013\PrismPrompt\Pricing\LlmPricingService;
 use Kent013\PrismPrompt\Testing\PromptFake;
@@ -86,6 +88,12 @@ abstract class Prompt implements PromptInterface
 
     protected ?float $temperature = null;
 
+    /**
+     * Thinking effort for models with adaptive thinking (e.g. Claude Haiku 5.5).
+     * Highest-priority source of the effort sent by {@see resolveProviderOptions()}.
+     */
+    protected ?string $effort = null;
+
     /** @var array<int, ProviderTool> */
     protected array $providerTools = [];
 
@@ -144,6 +152,7 @@ abstract class Prompt implements PromptInterface
      * Create a TextPrompt instance from YAML template name
      *
      * @param  array<string, mixed>  $variables
+     *
      * @return TextPrompt
      */
     public static function load(string $name, array $variables = []): self
@@ -484,6 +493,7 @@ abstract class Prompt implements PromptInterface
      * input directly.
      *
      * @param  array<string, mixed>  $input
+     *
      * @return TResponse
      *
      * @internal Intended for package-internal use by PromptPool.
@@ -554,6 +564,7 @@ abstract class Prompt implements PromptInterface
      * output should override this for direct array → DTO mapping.
      *
      * @param  array<string, mixed>  $data
+     *
      * @return TResponse
      *
      * @throws JsonException
@@ -792,8 +803,9 @@ abstract class Prompt implements PromptInterface
      *
      * Passes Stop / Length / ToolCalls, the same set Prism 0.100 returned
      * without throwing. Refusal, Unknown and a Pause left after the resends
-     * allowed by `max_steps` throw. Other providers are not checked (OpenAI
-     * returned the body for unknown reasons before Prism 0.101 as well).
+     * allowed by `max_steps` throw. Refusal throws the
+     * {@see PromptRefusedException} subclass. Other providers are not checked
+     * (OpenAI returned the body for unknown reasons before Prism 0.101 as well).
      *
      * @throws PromptFinishReasonException
      */
@@ -807,24 +819,35 @@ abstract class Prompt implements PromptInterface
             return;
         }
 
+        if ($finishReason === FinishReason::Refusal) {
+            throw new PromptRefusedException(static::class, $provider);
+        }
+
         throw new PromptFinishReasonException(static::class, $provider, $finishReason);
     }
 
     /**
      * Provider options for the resolved provider: the configured defaults
      * (`prism-prompt.provider_options.{provider}`, e.g. `['store' => false]`
-     * for OpenAI) with the YAML reasoning effort layered on top
+     * for OpenAI) with the resolved reasoning effort layered on top
      * (`['reasoning' => ['effort' => ...]]` for OpenAI, `['effort' => ...]`
-     * for Anthropic; the prompt declaration wins on the same key). Empty (no
-     * options sent) when neither applies.
+     * for Anthropic; the declaration wins on the same key).
      *
-     * Prism's `withProviderOptions()` replaces the whole array, so both
-     * sources are merged here and sent with a single call.
+     * Effort is the first of: (a) the class property `$effort`, (b) the YAML
+     * key of the provider ({@see getReasoningEffort()}), (c) the config
+     * `default_effort` (Anthropic only; null and empty string mean unset).
+     * When the config `default_effort` has a value, Anthropic requests also
+     * carry `thinking: adaptive`, whichever source the effort came from.
+     *
+     * Prism's `withProviderOptions()` replaces the whole array, so every
+     * source is merged here and sent with a single call.
      *
      * The config is read as an array lookup (not a dotted key) so provider
      * names are never split on dots.
      *
      * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException
      */
     protected function resolveProviderOptions(string $provider): array
     {
@@ -837,7 +860,18 @@ abstract class Prompt implements PromptInterface
             }
         }
 
-        $effort = $this->getReasoningEffort($provider);
+        $defaultEffort = null;
+        if ($provider === 'anthropic') {
+            $configEffort = config('prism-prompt.default_effort');
+            if ($configEffort !== null && $configEffort !== '') {
+                if (! is_string($configEffort)) {
+                    throw new InvalidArgumentException('Config `prism-prompt.default_effort` must be a string or null');
+                }
+                $defaultEffort = $configEffort;
+            }
+        }
+
+        $effort = $this->resolveEffort($provider, $defaultEffort);
         if ($effort === null) {
             return $normalized;
         }
@@ -846,7 +880,55 @@ abstract class Prompt implements PromptInterface
             ? ['reasoning' => ['effort' => $effort]]
             : ['effort' => $effort];
 
+        if ($provider === 'anthropic' && $defaultEffort !== null) {
+            $declared['thinking'] = ['type' => 'adaptive'];
+        }
+
         return array_replace_recursive($normalized, $declared);
+    }
+
+    /**
+     * Resolve the reasoning effort: class property, then YAML, then the
+     * config default (already validated by the caller, Anthropic only).
+     *
+     * @throws InvalidArgumentException when the class property is set for a
+     *                                  provider without reasoning effort support
+     */
+    private function resolveEffort(string $provider, ?string $defaultEffort): ?string
+    {
+        // The YAML declaration is validated even when the class property wins, so
+        // a key that does not fit the provider is rejected whichever value is sent.
+        $yamlEffort = $this->getReasoningEffort($provider);
+
+        if ($this->effort !== null && $this->effort !== '') {
+            if (! array_key_exists($provider, self::REASONING_EFFORT_KEYS)) {
+                throw new InvalidArgumentException(sprintf('Prompt "%s" sets $effort, but provider "%s" does not support a reasoning effort.', $this->extractPromptTemplate() ?? static::class, $provider));
+            }
+
+            return $this->effort;
+        }
+
+        return $yamlEffort ?? $defaultEffort;
+    }
+
+    /**
+     * Whether the installed Prism counts reasoning tokens inside `Usage::$completionTokens`.
+     *
+     * Prism v0.102.0 documents `thoughtTokens` as "the part of completionTokens the model
+     * spent reasoning". When the version cannot be read, the current contract is assumed.
+     */
+    private static function completionIncludesThoughtTokens(): bool
+    {
+        $version = InstalledVersions::isInstalled('echolabsdev/prism')
+            ? InstalledVersions::getVersion('echolabsdev/prism')
+            : null;
+
+        if ($version === null || ! is_numeric($version[0] ?? '') && ! str_starts_with($version, 'v')) {
+            // Not installed through Composer, or a branch alias (dev-main): assume the current contract.
+            return true;
+        }
+
+        return version_compare(ltrim($version, 'v'), '0.102.0', '>=');
     }
 
     /**
@@ -870,10 +952,11 @@ abstract class Prompt implements PromptInterface
                 outputTokens: $usage->completionTokens,
                 cacheWriteInputTokens: $usage->cacheWriteInputTokens,
                 cacheReadInputTokens: $usage->cacheReadInputTokens,
-                // OpenAI's `output_tokens` already includes reasoning tokens, so
-                // passing them again as thought tokens would bill them twice.
-                // `$usage->thoughtTokens` itself is left untouched on the usage object.
-                thoughtTokens: $provider === 'openai' ? null : $usage->thoughtTokens,
+                // Prism v0.102+ counts reasoning inside completionTokens (thoughtTokens is a subset),
+                // and OpenAI's `output_tokens` always includes reasoning tokens, so passing them
+                // again as thought tokens would bill them twice. `$usage->thoughtTokens` itself
+                // is left untouched on the usage object.
+                thoughtTokens: $provider === 'openai' || self::completionIncludesThoughtTokens() ? null : $usage->thoughtTokens,
             );
         } catch (Throwable $e) {
             Log::error('Failed to compute LLM cost', [
@@ -900,6 +983,7 @@ abstract class Prompt implements PromptInterface
      * cache breakpoint が無い場合は buildMessages() を system / 非 system に振り分けるだけ。
      *
      * @param  array<int, Message>  $messages
+     *
      * @return array{0: SystemMessage|null, 1: list<Message>}
      */
     protected function resolveSystemAndMessages(array $messages): array
@@ -936,6 +1020,7 @@ abstract class Prompt implements PromptInterface
     /**
      * @param  array<string, string>  $sections
      * @param  array<string, CacheType>  $breakpoints
+     *
      * @return array{0: SystemMessage, 1: list<Message>}
      */
     protected function buildCachedSystemAndMessages(array $sections, array $breakpoints): array
@@ -1053,7 +1138,7 @@ abstract class Prompt implements PromptInterface
                     stepCount: $result->steps->count(),
                     totalUsage: $result->usage,
                     durationMs: $durationMs,
-                    requestId: $result->meta->id ?? null,
+                    requestId: $result->meta->id,
                     response: $result,
                     metadata: $this->metadata_context,
                     cost: $cost,
