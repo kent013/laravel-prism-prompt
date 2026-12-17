@@ -190,7 +190,8 @@ it('rejects an effort declaration that does not fit the provider before any requ
     Http::assertNothingSent();
 })->with([
     'OpenAI key on an Anthropic prompt' => ['mismatched_effort', null, '"reasoning_effort", which is not the reasoning effort key of provider "anthropic"'],
-    'effort key on a provider without effort support' => ['gemini_effort', null, 'provider "gemini" does not support a reasoning effort'],
+    'OpenAI key on a Gemini prompt' => ['gemini_effort', 'high', '"reasoning_effort", which is not the reasoning effort key of provider "gemini" (use "effort")'],
+    'effort key on a provider without effort support' => ['unsupported_effort', null, 'provider "mistral" does not support a reasoning effort'],
     'empty value' => ['openai_reasoning_effort', '', 'is not a non-empty string'],
 ]);
 

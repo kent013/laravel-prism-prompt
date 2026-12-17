@@ -89,7 +89,8 @@ abstract class Prompt implements PromptInterface
     protected ?float $temperature = null;
 
     /**
-     * Thinking effort for models with adaptive thinking (e.g. Claude Haiku 5.5).
+     * Thinking effort for models with adaptive thinking (e.g. Claude Haiku 5.5)
+     * and for Gemini's `thinkingLevel`.
      * Highest-priority source of the effort sent by {@see resolveProviderOptions()}.
      */
     protected ?string $effort = null;
@@ -750,17 +751,19 @@ abstract class Prompt implements PromptInterface
     /**
      * YAML keys that declare the reasoning effort, per provider. Each provider
      * reads exactly one key; the other key is rejected so a prompt moved to a
-     * different provider cannot silently lose its declared effort.
+     * different provider cannot silently lose its declared effort. Gemini
+     * shares the Anthropic key `effort`.
      */
     private const REASONING_EFFORT_KEYS = [
         'openai' => 'reasoning_effort',
         'anthropic' => 'effort',
+        'gemini' => 'effort',
     ];
 
     /**
      * Reasoning effort declared in the YAML for the resolved provider
-     * (`reasoning_effort` for OpenAI, `effort` for Anthropic), or null when the
-     * YAML declares neither key.
+     * (`reasoning_effort` for OpenAI, `effort` for Anthropic and Gemini), or
+     * null when the YAML declares neither key.
      *
      * Which values a model accepts is not checked here; that is a per-model
      * fact owned by the application.
@@ -776,7 +779,7 @@ abstract class Prompt implements PromptInterface
         $expected = self::REASONING_EFFORT_KEYS[$provider] ?? null;
         $label = $this->extractPromptTemplate() ?? static::class;
 
-        foreach (self::REASONING_EFFORT_KEYS as $key) {
+        foreach (array_unique(self::REASONING_EFFORT_KEYS) as $key) {
             if ($key === $expected || ! array_key_exists($key, $this->metadata)) {
                 continue;
             }
@@ -831,7 +834,8 @@ abstract class Prompt implements PromptInterface
      * (`prism-prompt.provider_options.{provider}`, e.g. `['store' => false]`
      * for OpenAI) with the resolved reasoning effort layered on top
      * (`['reasoning' => ['effort' => ...]]` for OpenAI, `['effort' => ...]`
-     * for Anthropic; the declaration wins on the same key).
+     * for Anthropic, `['thinkingLevel' => ...]` for Gemini; the declaration
+     * wins on the same key).
      *
      * Effort is the first of: (a) the class property `$effort`, (b) the YAML
      * key of the provider ({@see getReasoningEffort()}), (c) the config
@@ -876,9 +880,11 @@ abstract class Prompt implements PromptInterface
             return $normalized;
         }
 
-        $declared = $provider === 'openai'
-            ? ['reasoning' => ['effort' => $effort]]
-            : ['effort' => $effort];
+        $declared = match ($provider) {
+            'openai' => ['reasoning' => ['effort' => $effort]],
+            'gemini' => ['thinkingLevel' => $effort],
+            default => ['effort' => $effort],
+        };
 
         if ($provider === 'anthropic' && $defaultEffort !== null) {
             $declared['thinking'] = ['type' => 'adaptive'];

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-18
+
+### Added — `gemini` の思考の量 (`thinkingLevel`)
+
+- 提供者 `gemini` の依頼でも、クラスの性質 `protected ?string $effort` と宣言ファイルの `effort` が効く。送る形は `['thinkingLevel' => 値]` (HTTP の本文では `generationConfig.thinkingConfig.thinkingLevel`)。値は渡された文字列をそのまま送り、受ける値はモデルの事実としてアプリが持つ。
+- 設定 `default_effort` は `anthropic` だけに効き、`gemini` の依頼には何も足さない。
+- `anthropic`・`openai` の依頼の形は 0.24.0 と変わらない。
+
+### Changed
+
+- 宣言ファイルの `reasoning_effort` を `gemini` の依頼で書いたときの `InvalidArgumentException` の文言が、「思考の量を受けない提供元」から `which is not the reasoning effort key of provider "gemini" (use "effort").` に変わった。
+- `gemini` の依頼の宣言ファイルに `effort` を書いていたものは、例外でなく `thinkingLevel` として送られるようになる (今まで誤りだったものが動く向き)。思考の量を受けない提供元 (例 `mistral`) の拒み方は変わらない。
+
 ## [0.24.0] - 2026-12-13
 
 ### Added — 誤りの記録の差し込み口 (`ErrorRecorder`)

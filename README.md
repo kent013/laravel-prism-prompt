@@ -209,13 +209,14 @@ All provider options of a request are built in one place (`resolveProviderOption
 
 | Order | Source | Applies to |
 |-------|--------|------------|
-| 1 | Class property `protected ?string $effort` (`''` = unset) | `openai`, `anthropic` (other providers throw `InvalidArgumentException`) |
-| 2 | YAML `reasoning_effort` (OpenAI) / `effort` (Anthropic) | the key must match the provider, otherwise `InvalidArgumentException` |
-| 3 | Config `default_effort` | `anthropic` only |
+| 1 | Class property `protected ?string $effort` (`''` = unset) | `openai`, `anthropic`, `gemini` (other providers throw `InvalidArgumentException`) |
+| 2 | YAML `reasoning_effort` (OpenAI) / `effort` (Anthropic, Gemini) | the key must match the provider, otherwise `InvalidArgumentException` |
+| 3 | Config `default_effort` | `anthropic` only (not applied to `gemini`) |
 
 | Provider | Sent as |
 |----------|---------|
 | `openai` | `['reasoning' => ['effort' => value]]` |
+| `gemini` | `['thinkingLevel' => value]` (sent as `generationConfig.thinkingConfig.thinkingLevel`; the value is passed through as written) |
 | `anthropic` | `['effort' => value]`, plus `['thinking' => ['type' => 'adaptive']]` **only when config `default_effort` has a value** (whichever source the effort came from) |
 
 The result is merged over `provider_options.{provider}`; the declaration wins on the same key. Apps that leave `default_effort` unset send exactly what 0.22.x sent. `PromptPool` batch bodies only carry a YAML `effort` (`output_config.effort`), never `default_effort` or `thinking`: Anthropic does not accept adaptive thinking together with a forced `tool_choice`.

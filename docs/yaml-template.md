@@ -52,7 +52,7 @@ When the same setting appears in multiple places, higher wins:
 | `max_tokens` | No | Maximum tokens in response |
 | `temperature` | No | Response randomness (0.0 - 1.0) |
 | `reasoning_effort` | No | OpenAI only. Reasoning effort sent as `reasoning.effort` (e.g. `low`, `high`). Rejected for other providers (0.22.0) |
-| `effort` | No | Anthropic only. Effort sent as `output_config.effort` on text, structured and `PromptPool` batch requests. Rejected for other providers (0.22.0) |
+| `effort` | No | Anthropic and Gemini. Anthropic: sent as `output_config.effort` on text, structured and `PromptPool` batch requests. Gemini (0.25.0): sent as `thinkingLevel` (`generationConfig.thinkingConfig.thinkingLevel`) on text and structured requests; config `default_effort` does not apply. Rejected for other providers (0.22.0) |
 | `system_prompt` | No | Blade template for the system-role message |
 | `prompt` | Yes | Blade template for the user-role message |
 | `models` | No | List of fallback models (see [providers.md](providers.md)) |

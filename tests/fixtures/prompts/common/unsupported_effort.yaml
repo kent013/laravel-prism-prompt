@@ -1,0 +1,11 @@
+name: unsupported_effort
+provider: mistral
+model: mistral-test
+max_tokens: 200
+effort: high
+
+system_prompt: |
+  Return user info as JSON.
+
+prompt: |
+  Hello {{ $name }}.

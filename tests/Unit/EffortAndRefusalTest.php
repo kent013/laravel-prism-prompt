@@ -161,8 +161,12 @@ it('treats an empty effort and an empty default_effort as unset, and rejects inv
 });
 
 it('rejects the class property effort for a provider without effort support', function (): void {
-    expect(fn () => (new EffortTextPrompt(effort: 'high'))->optionsForTest('gemini'))
+    expect(fn () => (new EffortTextPrompt(effort: 'high'))->optionsForTest('mistral'))
         ->toThrow(InvalidArgumentException::class, 'does not support a reasoning effort');
+});
+
+it('turns the class property effort of a gemini prompt into thinkingLevel', function (): void {
+    expect((new EffortTextPrompt(effort: 'high'))->optionsForTest('gemini'))->toBe(['thinkingLevel' => 'high']);
 });
 
 it('still rejects a YAML effort key that does not fit the provider when the class property wins', function (): void {

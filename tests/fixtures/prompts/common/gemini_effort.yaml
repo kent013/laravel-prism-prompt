@@ -2,7 +2,7 @@ name: gemini_effort
 provider: gemini
 model: gemini-test
 max_tokens: 200
-reasoning_effort: high
+effort: low
 
 system_prompt: |
   Return user info as JSON.
